@@ -1255,7 +1255,7 @@ class MultiLeRobotDataset(torch.utils.data.Dataset):
                             category=UserWarning,
                         )
                         # deal with string in parquet file
-                        if np_arr.dtype == 'O':                        
+                        if not np.issubdtype(np_arr.dtype, np.number):                        
                             result_dict[col_name] = np_arr
                         else:
                             result_dict[col_name] = torch.from_numpy(np_arr)
