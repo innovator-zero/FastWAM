@@ -1,0 +1,43 @@
+# @package _global_
+
+defaults:
+  - data: null
+  - model: null
+  - _self_
+
+SERVING:
+  checkpoint_path: null       # Required: path to model checkpoint
+  dataset_stats_path: null    # Optional: auto-derived from checkpoint path if not set
+  device: cuda
+  mixed_precision: bf16
+  host: "0.0.0.0"
+  port: 8000
+  default_instruction: ""
+
+  # Inference params (null = derive from data config)
+  action_horizon: null
+  num_inference_steps: 10
+  sigma_shift: null
+  seed: null
+  text_cfg_scale: 1.0
+  negative_prompt: ""
+  rand_device: cpu
+  tiled: false
+  num_video_frames: null
+  text_embed_cache: null  # Path to cached text embeddings; skips loading text encoder if set
+
+model:
+  load_text_encoder: true
+  skip_dit_load_from_pretrain: true
+  action_dit_pretrained_path: null
+
+hydra:
+  job:
+    chdir: false
+  run:
+    dir: .
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: /dev/null
