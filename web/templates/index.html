@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checkpoint Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .video-grid video { max-height: 200px; border-radius: 8px; }
+        .modal-overlay { background: rgba(0,0,0,0.5); }
+        .tab-active { border-bottom: 2px solid #3b82f6; color: #3b82f6; }
+        .sidebar-item:hover { background: #f3f4f6; }
+        .sidebar-item.active { background: #eff6ff; border-left: 3px solid #3b82f6; }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen flex overflow-hidden">
+    <!-- Sidebar -->
+    <aside id="sidebar" class="w-72 bg-white border-r border-gray-200 flex flex-col h-full overflow-y-auto">
+        <div class="p-4 border-b border-gray-200">
+            <h1 class="text-lg font-semibold text-gray-800">Checkpoint Manager</h1>
+            <p class="text-xs text-gray-500 mt-1">Manage training runs & checkpoints</p>
+        </div>
+        <div id="sidebar-content" class="flex-1 p-2">
+            <p class="text-sm text-gray-400 p-2">Loading...</p>
+        </div>
+        <div id="jobs-indicator" class="hidden p-3 border-t border-gray-200 bg-blue-50">
+            <span class="text-xs text-blue-700 font-medium">Deletion jobs running...</span>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col overflow-hidden">
+        <div id="no-selection" class="flex-1 flex items-center justify-center text-gray-400">
+            <p>Select a run from the sidebar</p>
+        </div>
+        <div id="run-content" class="hidden flex-1 flex flex-col overflow-hidden">
+            <!-- Header -->
+            <div class="p-4 border-b border-gray-200 bg-white">
+                <h2 id="run-title" class="text-lg font-semibold text-gray-800"></h2>
+                <p id="run-subtitle" class="text-sm text-gray-500"></p>
+            </div>
+            <!-- Tabs -->
+            <div class="flex border-b border-gray-200 bg-white px-4">
+                <button onclick="switchTab('overview')" class="tab-btn px-4 py-2 text-sm font-medium text-gray-600" data-tab="overview">Overview</button>
+                <button onclick="switchTab('checkpoints')" class="tab-btn px-4 py-2 text-sm font-medium text-gray-600" data-tab="checkpoints">Checkpoints</button>
+                <button onclick="switchTab('videos')" class="tab-btn px-4 py-2 text-sm font-medium text-gray-600" data-tab="videos">Eval Videos</button>
+                <button onclick="switchTab('danger')" class="tab-btn px-4 py-2 text-sm font-medium text-gray-600 text-red-500" data-tab="danger">Danger Zone</button>
+            </div>
+            <!-- Tab Content -->
+            <div class="flex-1 overflow-y-auto p-4">
+                <!-- Overview Tab -->
+                <div id="tab-overview" class="tab-panel hidden">
+                    <div class="grid grid-cols-3 gap-4 mb-6">
+                        <div class="bg-white rounded-lg border p-4">
+                            <p class="text-xs text-gray-500 uppercase">Weights</p>
+                            <p id="overview-weights" class="text-xl font-semibold text-gray-800 mt-1">-</p>
+                        </div>
+                        <div class="bg-white rounded-lg border p-4">
+                            <p class="text-xs text-gray-500 uppercase">Optimizer States</p>
+                            <p id="overview-states" class="text-xl font-semibold text-gray-800 mt-1">-</p>
+                        </div>
+                        <div class="bg-white rounded-lg border p-4">
+                            <p class="text-xs text-gray-500 uppercase">Eval Videos</p>
+                            <p id="overview-eval" class="text-xl font-semibold text-gray-800 mt-1">-</p>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-lg border p-4 mb-4">
+                        <h3 class="text-sm font-medium text-gray-700 mb-3">Quick Actions</h3>
+                        <div class="flex gap-3">
+                            <button onclick="keepLastN(1, 'both')" class="px-3 py-2 text-sm bg-amber-100 text-amber-800 rounded hover:bg-amber-200">Keep Only Last Checkpoint</button>
+                            <button onclick="deleteAllStates()" class="px-3 py-2 text-sm bg-orange-100 text-orange-800 rounded hover:bg-orange-200">Delete All States</button>
+                        </div>
+                    </div>
+                    <div id="overview-config" class="bg-white rounded-lg border p-4">
+                        <h3 class="text-sm font-medium text-gray-700 mb-3">Config</h3>
+                        <pre id="config-content" class="text-xs text-gray-600 overflow-auto max-h-64"></pre>
+                    </div>
+                </div>
+
+                <!-- Checkpoints Tab -->
+                <div id="tab-checkpoints" class="tab-panel hidden">
+                    <div class="bg-white rounded-lg border p-4 mb-4">
+                        <div class="flex items-center gap-3">
+                            <span class="text-sm text-gray-600">Keep last</span>
+                            <input id="keep-n" type="number" value="1" min="1" class="w-16 border border-gray-300 rounded px-2 py-1 text-sm">
+                            <select id="keep-type" class="border border-gray-300 rounded px-2 py-1 text-sm">
+                                <option value="both">weights + states</option>
+                                <option value="weights">weights only</option>
+                                <option value="state">states only</option>
+                            </select>
+                            <button onclick="keepLastNFromUI()" class="px-3 py-1.5 text-sm bg-amber-600 text-white rounded hover:bg-amber-700">Apply</button>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-lg border overflow-hidden">
+                        <table class="w-full text-sm">
+                            <thead class="bg-gray-50 border-b">
+                                <tr>
+                                    <th class="text-left px-4 py-2 font-medium text-gray-600">Step</th>
+                                    <th class="text-left px-4 py-2 font-medium text-gray-600">Weight</th>
+                                    <th class="text-left px-4 py-2 font-medium text-gray-600">State</th>
+                                    <th class="text-right px-4 py-2 font-medium text-gray-600">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="checkpoints-table"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Videos Tab -->
+                <div id="tab-videos" class="tab-panel hidden">
+                    <div class="mb-4 flex items-center gap-3">
+                        <label class="text-sm text-gray-600">Filter by step:</label>
+                        <select id="video-step-filter" onchange="filterVideos()" class="border border-gray-300 rounded px-2 py-1 text-sm">
+                            <option value="all">All steps</option>
+                        </select>
+                    </div>
+                    <div id="video-grid" class="grid grid-cols-4 gap-4 video-grid"></div>
+                </div>
+
+                <!-- Danger Zone Tab -->
+                <div id="tab-danger" class="tab-panel hidden">
+                    <div class="bg-red-50 border border-red-200 rounded-lg p-6">
+                        <h3 class="text-lg font-semibold text-red-800 mb-2">Delete Entire Run</h3>
+                        <p id="danger-info" class="text-sm text-red-700 mb-4"></p>
+                        <button onclick="deleteRun()" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 text-sm font-medium">Delete This Run</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Confirmation Modal -->
+    <div id="modal" class="hidden fixed inset-0 z-50 modal-overlay flex items-center justify-center">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
+            <h3 id="modal-title" class="text-lg font-semibold text-gray-800 mb-2"></h3>
+            <p id="modal-message" class="text-sm text-gray-600 mb-4"></p>
+            <div id="modal-confirm-input" class="hidden mb-4">
+                <label class="text-xs text-gray-500">Type the run name to confirm:</label>
+                <input id="modal-input" type="text" class="mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm">
+            </div>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeModal()" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded">Cancel</button>
+                <button id="modal-confirm-btn" onclick="confirmModal()" class="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700">Delete</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+let state = { experiment: null, timestamp: null, tab: 'overview', runData: null, videos: [] };
+let modalCallback = null;
+
+async function api(url, opts = {}) {
+    const res = await fetch(url, opts);
+    if (!res.ok) throw new Error(`API error: ${res.status}`);
+    return res.json();
+}
+
+async function loadSidebar() {
+    const experiments = await api('/api/experiments');
+    const html = experiments.map(exp => `
+        <div class="mb-1">
+            <button onclick="toggleExperiment('${exp.name}')" class="w-full text-left px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded flex justify-between items-center">
+                <span>${exp.name}</span>
+                <span class="text-xs text-gray-400">${exp.size_human}</span>
+            </button>
+            <div id="exp-${exp.name}" class="hidden pl-4"></div>
+        </div>
+    `).join('');
+    document.getElementById('sidebar-content').innerHTML = html;
+}
+
+async function toggleExperiment(name) {
+    const el = document.getElementById(`exp-${name}`);
+    if (!el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
+    el.innerHTML = '<p class="text-xs text-gray-400 py-1">Loading...</p>';
+    el.classList.remove('hidden');
+    const runs = await api(`/api/experiments/${name}/runs`);
+    el.innerHTML = runs.map(run => `
+        <button onclick="selectRun('${name}', '${run.timestamp}')" class="sidebar-item w-full text-left px-3 py-1.5 text-xs text-gray-600 rounded block" data-run="${name}/${run.timestamp}">
+            <div class="flex justify-between">
+                <span>${run.timestamp}</span>
+                <span class="text-gray-400">${run.size_human}</span>
+            </div>
+        </button>
+    `).join('');
+}
+
+async function selectRun(experiment, timestamp) {
+    state.experiment = experiment;
+    state.timestamp = timestamp;
+    document.querySelectorAll('.sidebar-item').forEach(el => el.classList.remove('active'));
+    const active = document.querySelector(`[data-run="${experiment}/${timestamp}"]`);
+    if (active) active.classList.add('active');
+    document.getElementById('no-selection').classList.add('hidden');
+    document.getElementById('run-content').classList.remove('hidden');
+    document.getElementById('run-title').textContent = `${experiment}`;
+    document.getElementById('run-subtitle').textContent = timestamp;
+    switchTab('overview');
+    loadRunData();
+}
+
+async function loadRunData() {
+    const [runs, checkpoints] = await Promise.all([
+        api(`/api/experiments/${state.experiment}/runs`),
+        api(`/api/runs/${state.experiment}/${state.timestamp}/checkpoints`)
+    ]);
+    state.runData = runs.find(r => r.timestamp === state.timestamp);
+    state.checkpoints = checkpoints;
+    updateOverview();
+    updateCheckpointsTable();
+    loadConfig();
+    loadVideos();
+}
+
+function updateOverview() {
+    const r = state.runData;
+    if (!r) return;
+    document.getElementById('overview-weights').textContent = r.weights_size_human;
+    document.getElementById('overview-states').textContent = r.state_size_human;
+    document.getElementById('overview-eval').textContent = r.eval_size_human;
+    document.getElementById('danger-info').textContent = `This will permanently delete ${r.size_human} of data for run ${state.experiment}/${state.timestamp}.`;
+}
+
+function updateCheckpointsTable() {
+    const tbody = document.getElementById('checkpoints-table');
+    tbody.innerHTML = state.checkpoints.map((ckpt, i) => {
+        const isLast = i === state.checkpoints.length - 1;
+        return `<tr class="${isLast ? 'bg-green-50' : ''}">
+            <td class="px-4 py-2 font-mono">${ckpt.step.toLocaleString()}${isLast ? ' <span class="text-xs text-green-600 font-sans">(latest)</span>' : ''}</td>
+            <td class="px-4 py-2">${ckpt.has_weight ? ckpt.weight_size_human : '<span class="text-gray-300">-</span>'}</td>
+            <td class="px-4 py-2">${ckpt.has_state ? ckpt.state_size_human : '<span class="text-gray-300">-</span>'}</td>
+            <td class="px-4 py-2 text-right">
+                ${ckpt.has_weight ? `<button onclick="deleteCheckpoint(${ckpt.step}, 'weights')" class="text-xs text-red-600 hover:text-red-800 mr-2">del weight</button>` : ''}
+                ${ckpt.has_state ? `<button onclick="deleteCheckpoint(${ckpt.step}, 'state')" class="text-xs text-red-600 hover:text-red-800 mr-2">del state</button>` : ''}
+                ${ckpt.has_weight && ckpt.has_state ? `<button onclick="deleteCheckpoint(${ckpt.step}, 'both')" class="text-xs text-red-600 hover:text-red-800">del both</button>` : ''}
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+async function loadConfig() {
+    try {
+        const config = await api(`/api/runs/${state.experiment}/${state.timestamp}/config`);
+        document.getElementById('config-content').textContent = JSON.stringify(config, null, 2);
+    } catch { document.getElementById('config-content').textContent = 'No config available'; }
+}
+
+async function loadVideos() {
+    try {
+        state.videos = await api(`/api/runs/${state.experiment}/${state.timestamp}/eval`);
+    } catch { state.videos = []; }
+    const filter = document.getElementById('video-step-filter');
+    filter.innerHTML = '<option value="all">All steps</option>' +
+        state.videos.map(g => `<option value="${g.step}">Step ${g.step.toLocaleString()}</option>`).join('');
+    filterVideos();
+}
+
+function filterVideos() {
+    const stepFilter = document.getElementById('video-step-filter').value;
+    const groups = stepFilter === 'all' ? state.videos : state.videos.filter(g => g.step == stepFilter);
+    const grid = document.getElementById('video-grid');
+    if (groups.length === 0) { grid.innerHTML = '<p class="text-sm text-gray-400 col-span-4">No eval videos</p>'; return; }
+    grid.innerHTML = groups.flatMap(g => g.videos.map(v => `
+        <div class="bg-white rounded-lg border p-2">
+            <video controls preload="metadata" class="w-full rounded" src="/api/runs/${state.experiment}/${state.timestamp}/eval/video/${v.filename}"></video>
+            <p class="text-xs text-gray-500 mt-1 truncate">${v.filename}</p>
+        </div>
+    `)).join('');
+}
+
+function switchTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('tab-active'));
+    document.querySelector(`[data-tab="${tab}"]`).classList.add('tab-active');
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+    document.getElementById(`tab-${tab}`).classList.remove('hidden');
+}
+
+function showModal(title, message, needsInput, confirmText, callback) {
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-message').textContent = message;
+    const inputDiv = document.getElementById('modal-confirm-input');
+    if (needsInput) { inputDiv.classList.remove('hidden'); document.getElementById('modal-input').value = ''; }
+    else { inputDiv.classList.add('hidden'); }
+    modalCallback = { fn: callback, confirmText };
+    document.getElementById('modal').classList.remove('hidden');
+}
+
+function closeModal() { document.getElementById('modal').classList.add('hidden'); modalCallback = null; }
+
+function confirmModal() {
+    if (!modalCallback) return;
+    const inputDiv = document.getElementById('modal-confirm-input');
+    if (!inputDiv.classList.contains('hidden')) {
+        const val = document.getElementById('modal-input').value;
+        if (val !== modalCallback.confirmText) { alert('Confirmation text does not match'); return; }
+    }
+    modalCallback.fn();
+    closeModal();
+}
+
+function deleteCheckpoint(step, type) {
+    const ckpt = state.checkpoints.find(c => c.step === step);
+    const size = type === 'weights' ? ckpt.weight_size_human : type === 'state' ? ckpt.state_size_human : `${ckpt.weight_size_human} + ${ckpt.state_size_human}`;
+    showModal('Delete Checkpoint', `Delete ${type} for step ${step.toLocaleString()}? This will free ~${size}.`, false, null, async () => {
+        await api(`/api/runs/${state.experiment}/${state.timestamp}/checkpoints/${step}?type=${type}`, { method: 'DELETE' });
+        pollJobs(); setTimeout(loadRunData, 1000);
+    });
+}
+
+function keepLastNFromUI() {
+    const n = parseInt(document.getElementById('keep-n').value);
+    const type = document.getElementById('keep-type').value;
+    keepLastN(n, type);
+}
+
+function keepLastN(n, type) {
+    const toDelete = state.checkpoints.length - n;
+    if (toDelete <= 0) { alert('Nothing to delete'); return; }
+    showModal('Keep Last Checkpoints', `This will delete ${toDelete} checkpoint(s), keeping only the last ${n}. Type: ${type}.`, false, null, async () => {
+        await api(`/api/runs/${state.experiment}/${state.timestamp}/checkpoints/keep-last`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ n, type })
+        });
+        pollJobs(); setTimeout(loadRunData, 2000);
+    });
+}
+
+function deleteAllStates() {
+    showModal('Delete All States', `Delete ALL optimizer states for this run? This will free ${state.runData.state_size_human}.`, false, null, async () => {
+        await api(`/api/runs/${state.experiment}/${state.timestamp}/states`, { method: 'DELETE' });
+        pollJobs(); setTimeout(loadRunData, 2000);
+    });
+}
+
+function deleteRun() {
+    showModal('Delete Entire Run', `Permanently delete ${state.experiment}/${state.timestamp}? This will free ${state.runData.size_human}. Type the timestamp to confirm.`,
+        true, state.timestamp, async () => {
+            await api(`/api/runs/${state.experiment}/${state.timestamp}`, { method: 'DELETE' });
+            pollJobs();
+            document.getElementById('run-content').classList.add('hidden');
+            document.getElementById('no-selection').classList.remove('hidden');
+            loadSidebar();
+        });
+}
+
+function pollJobs() {
+    const indicator = document.getElementById('jobs-indicator');
+    indicator.classList.remove('hidden');
+    const interval = setInterval(async () => {
+        const jobs = await api('/api/jobs');
+        const running = Object.values(jobs).filter(j => j.status === 'running');
+        if (running.length === 0) { indicator.classList.add('hidden'); clearInterval(interval); }
+    }, 2000);
+}
+
+loadSidebar();
+</script>
+</body>
+</html>
