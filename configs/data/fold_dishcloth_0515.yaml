@@ -57,7 +57,7 @@ train:
       - _target_: fastwam.datasets.lerobot.transforms.image.ToTensor
       - _target_: torchvision.transforms.Resize
         size: [240, 320]
-  text_embedding_cache_dir: ./data/text_embeds_cache/fold_dishcloth
+  text_embedding_cache_dir: ./data/text_embeds_cache/fold_dishcloth_0515
   context_len: 128
 
 val:
@@ -119,5 +119,5 @@ val:
       - _target_: fastwam.datasets.lerobot.transforms.image.ToTensor
       - _target_: torchvision.transforms.Resize
         size: [240, 320]
-  text_embedding_cache_dir: ./data/text_embeds_cache/fold_dishcloth
+  text_embedding_cache_dir: ./data/text_embeds_cache/fold_dishcloth_0515
   context_len: 128

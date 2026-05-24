@@ -1,0 +1,8 @@
+# @package _global_
+
+defaults:
+  - override /data: pnp_cup_041521
+  - override /model: fastwam
+  - _self_
+
+max_steps: 50000
