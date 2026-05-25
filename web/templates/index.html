@@ -6,7 +6,8 @@
     <title>Checkpoint Manager</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        .video-grid video { max-height: 200px; border-radius: 8px; }
+        .video-grid video { border-radius: 8px; cursor: pointer; object-fit: contain; }
+        .video-grid video:hover { box-shadow: 0 0 0 2px #3b82f6; }
         .modal-overlay { background: rgba(0,0,0,0.5); }
         .tab-active { border-bottom: 2px solid #3b82f6; color: #3b82f6; }
         .sidebar-item:hover { background: #f3f4f6; }
@@ -108,13 +109,31 @@
 
                 <!-- Videos Tab -->
                 <div id="tab-videos" class="tab-panel hidden">
-                    <div class="mb-4 flex items-center gap-3">
-                        <label class="text-sm text-gray-600">Filter by step:</label>
-                        <select id="video-step-filter" onchange="filterVideos()" class="border border-gray-300 rounded px-2 py-1 text-sm">
-                            <option value="all">All steps</option>
-                        </select>
+                    <div class="flex h-full gap-4">
+                        <!-- Step list (left) -->
+                        <div class="w-48 flex-shrink-0 bg-white rounded-lg border overflow-y-auto max-h-[calc(100vh-200px)]">
+                            <div class="p-3 border-b bg-gray-50">
+                                <p class="text-xs font-medium text-gray-500 uppercase">Steps</p>
+                            </div>
+                            <div id="video-step-list" class="p-1"></div>
+                        </div>
+                        <!-- Video display (right) -->
+                        <div class="flex-1 min-w-0">
+                            <div id="video-empty" class="flex items-center justify-center h-48 text-sm text-gray-400">
+                                Select a step to view videos
+                            </div>
+                            <div id="video-display" class="hidden">
+                                <div class="flex items-center justify-between mb-3">
+                                    <h3 id="video-step-title" class="text-sm font-medium text-gray-700"></h3>
+                                    <div class="flex gap-2">
+                                        <button onclick="prevStep()" class="px-2 py-1 text-xs border rounded hover:bg-gray-100">&larr; Prev</button>
+                                        <button onclick="nextStep()" class="px-2 py-1 text-xs border rounded hover:bg-gray-100">Next &rarr;</button>
+                                    </div>
+                                </div>
+                                <div id="video-grid" class="video-grid flex gap-3 overflow-x-auto pb-2"></div>
+                            </div>
+                        </div>
                     </div>
-                    <div id="video-grid" class="grid grid-cols-4 gap-4 video-grid"></div>
                 </div>
 
                 <!-- Danger Zone Tab -->
@@ -146,7 +165,7 @@
     </div>
 
 <script>
-let state = { experiment: null, timestamp: null, tab: 'overview', runData: null, videos: [] };
+let state = { experiment: null, timestamp: null, tab: 'overview', runData: null, videos: [], selectedStep: null };
 let modalCallback = null;
 
 async function api(url, opts = {}) {
@@ -249,24 +268,52 @@ async function loadVideos() {
     try {
         state.videos = await api(`/api/runs/${state.experiment}/${state.timestamp}/eval`);
     } catch { state.videos = []; }
-    const filter = document.getElementById('video-step-filter');
-    filter.innerHTML = '<option value="all">All steps</option>' +
-        state.videos.map(g => `<option value="${g.step}">Step ${g.step.toLocaleString()}</option>`).join('');
-    filterVideos();
+    state.selectedStep = null;
+    const list = document.getElementById('video-step-list');
+    if (state.videos.length === 0) {
+        list.innerHTML = '<p class="text-xs text-gray-400 p-2">No eval videos</p>';
+        return;
+    }
+    list.innerHTML = state.videos.map((g, i) => `
+        <button onclick="selectVideoStep(${i})" data-vstep="${i}" class="vstep-btn w-full text-left px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100 rounded flex justify-between items-center">
+            <span class="font-mono">Step ${g.step.toLocaleString()}</span>
+            <span class="text-gray-400">${g.videos.length}v</span>
+        </button>
+    `).join('');
 }
 
-function filterVideos() {
-    const stepFilter = document.getElementById('video-step-filter').value;
-    const groups = stepFilter === 'all' ? state.videos : state.videos.filter(g => g.step == stepFilter);
+function selectVideoStep(idx) {
+    state.selectedStep = idx;
+    document.querySelectorAll('.vstep-btn').forEach(b => b.classList.remove('bg-blue-50', 'text-blue-700', 'font-medium'));
+    const active = document.querySelector(`[data-vstep="${idx}"]`);
+    if (active) active.classList.add('bg-blue-50', 'text-blue-700', 'font-medium');
+    document.getElementById('video-empty').classList.add('hidden');
+    document.getElementById('video-display').classList.remove('hidden');
+    const group = state.videos[idx];
+    document.getElementById('video-step-title').textContent = `Step ${group.step.toLocaleString()} (${group.videos.length} videos)`;
     const grid = document.getElementById('video-grid');
-    if (groups.length === 0) { grid.innerHTML = '<p class="text-sm text-gray-400 col-span-4">No eval videos</p>'; return; }
-    grid.innerHTML = groups.flatMap(g => g.videos.map(v => `
-        <div class="bg-white rounded-lg border p-2">
-            <video controls preload="metadata" class="w-full rounded" src="/api/runs/${state.experiment}/${state.timestamp}/eval/video/${v.filename}"></video>
-            <p class="text-xs text-gray-500 mt-1 truncate">${v.filename}</p>
+    grid.innerHTML = group.videos.map(v => `
+        <div class="flex-shrink-0 bg-white rounded-lg border p-2 w-72">
+            <video controls preload="metadata" class="w-full rounded"
+                style="max-height: calc(100vh - 240px);"
+                src="/api/runs/${state.experiment}/${state.timestamp}/eval/video/${v.filename}"></video>
+            <p class="text-xs text-gray-500 mt-1 text-center">${v.filename.replace(/step_\d+_/, '')}</p>
         </div>
-    `)).join('');
+    `).join('');
+    grid.querySelectorAll('video').forEach(v => { v.playbackRate = 0.25; v.addEventListener('play', () => { v.playbackRate = 0.25; }); });
 }
+
+function prevStep() {
+    if (state.selectedStep === null || state.selectedStep <= 0) return;
+    selectVideoStep(state.selectedStep - 1);
+}
+
+function nextStep() {
+    if (state.selectedStep === null || state.selectedStep >= state.videos.length - 1) return;
+    selectVideoStep(state.selectedStep + 1);
+}
+
+function filterVideos() {}
 
 function switchTab(tab) {
     state.tab = tab;
