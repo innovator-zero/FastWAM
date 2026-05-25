@@ -719,6 +719,7 @@ class FastWAM(torch.nn.Module):
             video_kv_cache=video_kv_cache,
             attention_mask=attention_mask,
             video_seq_len=video_seq_len,
+            skip_validation=True,
         )
         return self.action_expert.post_dit(action_tokens, action_pre)
 

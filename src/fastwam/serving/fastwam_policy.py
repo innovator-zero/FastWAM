@@ -60,6 +60,11 @@ class FastWAMPolicy(BasePolicy):
         self.model.load_checkpoint(checkpoint_path)
         self.model = self.model.to(device).eval()
 
+        self.model._predict_action_noise_with_cache = torch.compile(
+            self.model._predict_action_noise_with_cache,
+            mode="reduce-overhead",
+        )
+
         self.processor: FastWAMProcessor = instantiate(processor_cfg).eval()
         dataset_stats = load_dataset_stats_from_json(dataset_stats_path)
         self.processor.set_normalizer_from_stats(dataset_stats)
@@ -86,6 +91,34 @@ class FastWAMPolicy(BasePolicy):
             "FastWAMPolicy ready | cameras=%s | action_horizon=%d | text_encoder=%s",
             self.camera_keys, self.action_horizon, "live" if load_text_encoder else f"cached({text_embedding_cache_dir})",
         )
+        self._warmup()
+
+    def _warmup(self) -> None:
+        """Run dummy inference to trigger torch.compile warmup and CUDA graph capture."""
+        logger.info("Warming up torch.compile (this may take 30-60s on first run)...")
+        h, w = self.video_size
+        dummy_image = torch.randn(1, 3, h, w, device=self.model.device, dtype=self.model.torch_dtype)
+        # Use context_len + 1 to match real calls where proprio appends a token
+        ctx_len = self.context_len + (1 if self.model.proprio_dim is not None else 0)
+        dummy_context = torch.randn(1, ctx_len, 4096, device=self.model.device, dtype=self.model.torch_dtype)
+        dummy_mask = torch.ones(1, ctx_len, dtype=torch.bool, device=self.model.device)
+        with torch.no_grad():
+            # Multiple iterations to ensure CUDA graph capture completes
+            for _ in range(3):
+                self.model.infer_action(
+                    prompt=None,
+                    input_image=dummy_image,
+                    action_horizon=self.action_horizon,
+                    context=dummy_context,
+                    context_mask=dummy_mask,
+                    num_inference_steps=self.num_inference_steps,
+                    sigma_shift=self.sigma_shift,
+                    seed=0,
+                    rand_device=self.rand_device,
+                    tiled=self.tiled,
+                )
+        torch.cuda.synchronize()
+        logger.info("Warmup complete.")
 
     def _normalize_state(self, state: np.ndarray) -> torch.Tensor:
         state_meta = self.shape_meta["state"]

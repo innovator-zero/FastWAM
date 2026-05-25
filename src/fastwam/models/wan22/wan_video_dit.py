@@ -54,11 +54,20 @@ def precompute_freqs_cis(dim: int, end: int = 1024, theta: float = 10000.0):
 
 def rope_apply(x, freqs, num_heads):
     x = rearrange(x, "b s (n d) -> b s n d", n=num_heads)
-    x_out = torch.view_as_complex(x.to(torch.float64).reshape(
-        x.shape[0], x.shape[1], x.shape[2], -1, 2))
-    freqs = freqs.to(torch.complex64) if freqs.device.type == "npu" else freqs
-    x_out = torch.view_as_real(x_out * freqs).flatten(2)
-    return x_out.to(x.dtype)
+    orig_dtype = x.dtype
+    x = x.float()
+    x_pairs = x.reshape(*x.shape[:-1], -1, 2)
+    x1 = x_pairs[..., 0]
+    x2 = x_pairs[..., 1]
+    if isinstance(freqs, tuple):
+        cos, sin = freqs
+    else:
+        cos = freqs.real
+        sin = freqs.imag
+    o1 = x1 * cos - x2 * sin
+    o2 = x1 * sin + x2 * cos
+    out = torch.stack([o1, o2], dim=-1).flatten(2)
+    return out.to(orig_dtype)
 
 
 def create_group_causal_attn_mask(

@@ -96,7 +96,9 @@ class ActionDiT(nn.Module):
             ]
         )
         self.head = nn.Linear(hidden_dim, action_dim)
-        self.freqs = precompute_freqs_cis(attn_head_dim, end=1024)
+        freqs_cis = precompute_freqs_cis(attn_head_dim, end=1024)
+        self.register_buffer("freqs_cos", freqs_cis.real.clone(), persistent=False)
+        self.register_buffer("freqs_sin", freqs_cis.imag.clone(), persistent=False)
 
         self.use_gradient_checkpointing = use_gradient_checkpointing
 
@@ -272,9 +274,9 @@ class ActionDiT(nn.Module):
                 )
 
         seq_len = action_tokens.shape[1]
-        if seq_len > self.freqs.shape[0]:
+        if seq_len > self.freqs_cos.shape[0]:
             raise ValueError(
-                f"Action token length {seq_len} exceeds RoPE cache {self.freqs.shape[0]}."
+                f"Action token length {seq_len} exceeds RoPE cache {self.freqs_cos.shape[0]}."
             )
 
         t = self.time_embedding(sinusoidal_embedding_1d(self.freq_dim, timestep))
@@ -283,11 +285,12 @@ class ActionDiT(nn.Module):
         tokens = self.action_encoder(action_tokens)
         context_emb = self.text_embedding(context)
         context_attn_mask = context_mask.unsqueeze(1).expand(-1, seq_len, -1)
-        freqs = self.freqs[:seq_len].view(seq_len, 1, -1).to(tokens.device)
+        freqs_cos = self.freqs_cos[:seq_len].view(seq_len, 1, -1)
+        freqs_sin = self.freqs_sin[:seq_len].view(seq_len, 1, -1)
 
         return {
             "tokens": tokens,
-            "freqs": freqs,
+            "freqs": (freqs_cos, freqs_sin),
             "t": t,
             "t_mod": t_mod,
             "context": context_emb,
