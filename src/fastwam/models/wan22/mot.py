@@ -349,7 +349,6 @@ class MoT(nn.Module):
         video_kv_cache: list[dict[str, torch.Tensor]],
         attention_mask: torch.Tensor,
         video_seq_len: int,
-        skip_validation: bool = False,
     ) -> torch.Tensor:
         """Run action branch with cached video K/V instead of recomputing video tokens.
 
@@ -363,33 +362,28 @@ class MoT(nn.Module):
             video_kv_cache: Layer-wise cached video K/V from `prefill_video_cache`.
             attention_mask: Joint [video+action] mask, shape [Sv+Sa, Sv+Sa].
             video_seq_len: Video token count `Sv` in the joint sequence prefix.
-            skip_validation: If True, skip input validation checks (for torch.compile hot path).
 
         Returns:
             Updated action tokens after all layers, shape [B, Sa, D].
         """
-        if not skip_validation:
-            if "action" not in self.mixtures:
-                raise ValueError("MoT requires `action` expert for `forward_action_with_video_cache`.")
-            if len(video_kv_cache) != self.num_layers:
-                raise ValueError(
-                    f"`video_kv_cache` must contain {self.num_layers} layers, got {len(video_kv_cache)}."
-                )
-            if attention_mask.ndim != 2:
-                raise ValueError(f"`attention_mask` must be 2D [S,S], got shape {tuple(attention_mask.shape)}")
-            if attention_mask.shape[0] != attention_mask.shape[1]:
-                raise ValueError(f"`attention_mask` must be square, got shape {tuple(attention_mask.shape)}")
-
-            action_seq_len = int(action_tokens.shape[1])
-            total_seq_len = int(video_seq_len) + action_seq_len
-            if attention_mask.shape[0] != total_seq_len:
-                raise ValueError(
-                    "`attention_mask` seq length mismatch: "
-                    f"mask={attention_mask.shape[0]} vs expected_total={total_seq_len}"
-                )
+        if "action" not in self.mixtures:
+            raise ValueError("MoT requires `action` expert for `forward_action_with_video_cache`.")
+        if len(video_kv_cache) != self.num_layers:
+            raise ValueError(
+                f"`video_kv_cache` must contain {self.num_layers} layers, got {len(video_kv_cache)}."
+            )
+        if attention_mask.ndim != 2:
+            raise ValueError(f"`attention_mask` must be 2D [S,S], got shape {tuple(attention_mask.shape)}")
+        if attention_mask.shape[0] != attention_mask.shape[1]:
+            raise ValueError(f"`attention_mask` must be square, got shape {tuple(attention_mask.shape)}")
 
         action_seq_len = int(action_tokens.shape[1])
         total_seq_len = int(video_seq_len) + action_seq_len
+        if attention_mask.shape[0] != total_seq_len:
+            raise ValueError(
+                "`attention_mask` seq length mismatch: "
+                f"mask={attention_mask.shape[0]} vs expected_total={total_seq_len}"
+            )
         # Use the action query rows from the joint [video+action] mask.
         action_attention_mask = attention_mask[video_seq_len:total_seq_len, :total_seq_len]
 
@@ -416,20 +410,17 @@ class MoT(nn.Module):
                 t_mod=action_t_mod,
             )
             layer_cache = video_kv_cache[layer_idx]
-            if not skip_validation:
-                if "k" not in layer_cache or "v" not in layer_cache:
-                    raise ValueError(
-                        f"`video_kv_cache[{layer_idx}]` must contain `k` and `v`."
-                    )
-                k_video = layer_cache["k"]
-                v_video = layer_cache["v"]
-                if k_video.shape[1] != video_seq_len or v_video.shape[1] != video_seq_len:
-                    raise ValueError(
-                        f"`video_kv_cache[{layer_idx}]` seq len mismatch, expected {video_seq_len}."
-                    )
-            else:
-                k_video = layer_cache["k"]
-                v_video = layer_cache["v"]
+            if "k" not in layer_cache or "v" not in layer_cache:
+                raise ValueError(
+                    f"`video_kv_cache[{layer_idx}]` must contain `k` and `v`."
+                )
+
+            k_video = layer_cache["k"]
+            v_video = layer_cache["v"]
+            if k_video.shape[1] != video_seq_len or v_video.shape[1] != video_seq_len:
+                raise ValueError(
+                    f"`video_kv_cache[{layer_idx}]` seq len mismatch, expected {video_seq_len}."
+                )
 
             # Mixed attention: action queries attend to cached video K/V plus current action K/V.
             k_cat = torch.cat([k_video, k_action], dim=1)
