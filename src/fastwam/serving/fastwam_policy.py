@@ -93,7 +93,7 @@ class FastWAMPolicy(BasePolicy):
             raise ValueError("Expected exactly one merged state key in shape_meta['state'].")
         state_key = state_meta[0]["key"]
 
-        state_batch = {"state": {state_key: torch.as_tensor(state, dtype=torch.float32).unsqueeze(0)}}
+        state_batch = {"state": {state_key: torch.as_tensor(state.copy(), dtype=torch.float32).unsqueeze(0)}}
         state_batch = self.processor.action_state_transform(state_batch)
         state_batch = self.processor.normalizer.forward(state_batch)
         return state_batch["state"][state_key]
@@ -112,30 +112,17 @@ class FastWAMPolicy(BasePolicy):
         return denorm.numpy()
 
     def _build_image_tensor(self, obs: Dict[str, Any]) -> torch.Tensor:
-        images = []
         for key in self.camera_keys:
-            if f"images/{key}" in obs:
-                rgb = obs[f"images/{key}"]
-            else:
-                rgb = obs["images"][key]
-            if rgb.ndim == 3 and rgb.shape[0] in (1, 3):
-                rgb = rgb.transpose(1, 2, 0)
-            images.append(rgb)
+            obs["images"][key] = obs["images"][key].transpose(1, 2, 0)
 
-        if self.concat_multi_camera == "robotwin" and len(images) == 3:
-            cam_top = self._resize_rgb(images[0], (320, 256))
-            cam_left = self._resize_rgb(images[1], (160, 128))
-            cam_right = self._resize_rgb(images[2], (160, 128))
+        if self.concat_multi_camera == "robotwin":
+            cam_top = self._resize_rgb(obs["images"]["cam_high"], (320, 256))
+            cam_left = self._resize_rgb(obs["images"]["cam_left_wrist"], (160, 128))
+            cam_right = self._resize_rgb(obs["images"]["cam_right_wrist"], (160, 128))
             bottom = np.concatenate([cam_left, cam_right], axis=1)
             image = np.concatenate([cam_top, bottom], axis=0)  # [384, 320, 3]
-        elif self.concat_multi_camera == "horizontal":
-            resized = [self._resize_rgb(img, (self.video_size[1], self.video_size[0])) for img in images]
-            image = np.concatenate(resized, axis=1)
-        elif self.concat_multi_camera == "vertical":
-            resized = [self._resize_rgb(img, (self.video_size[1], self.video_size[0])) for img in images]
-            image = np.concatenate(resized, axis=0)
         else:
-            image = self._resize_rgb(images[0], (self.video_size[1], self.video_size[0]))
+            raise NotImplementedError(f"concat_multi_camera={self.concat_multi_camera} not implemented for {len(images)} cameras")
 
         image_tensor = torch.from_numpy(image).permute(2, 0, 1).unsqueeze(0).to(
             device=self.model.device,
@@ -161,8 +148,12 @@ class FastWAMPolicy(BasePolicy):
                 "Run scripts/precompute_text_embeds.py first."
             )
         payload = torch.load(cache_path, map_location="cpu")
-        context = payload["context"].unsqueeze(0)
-        context_mask = payload["mask"].bool().unsqueeze(0)
+        context = payload["context"]
+        context_mask = payload["mask"].bool()
+        context[~context_mask] = 0.0
+        context_mask = torch.ones_like(context_mask)
+        context = context.unsqueeze(0)
+        context_mask = context_mask.unsqueeze(0)
         self._text_cache[prompt] = (context, context_mask)
         logger.info("Loaded cached text embedding from %s", cache_path)
         return context, context_mask
