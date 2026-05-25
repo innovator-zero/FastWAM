@@ -25,6 +25,7 @@ SERVING:
   tiled: false
   num_video_frames: null
   text_embed_cache: null  # Path to cached text embeddings; skips loading text encoder if set
+  use_torch_compile: false  # Enable torch.compile for faster inference (adds warmup time on startup)
 
 model:
   load_text_encoder: true

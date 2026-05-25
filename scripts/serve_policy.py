@@ -77,6 +77,7 @@ def main(cfg: DictConfig):
         video_size=tuple(cfg.data.train.get("video_size", [384, 320])),
         text_embedding_cache_dir=serving.get("text_embed_cache"),
         context_len=int(cfg.data.train.get("context_len", 128)),
+        use_torch_compile=bool(serving.get("use_torch_compile", False)),
     )
 
     host = str(serving.get("host", "0.0.0.0"))

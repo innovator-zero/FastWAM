@@ -51,6 +51,7 @@ class FastWAMPolicy(BasePolicy):
         video_size: tuple[int, int] = (384, 320),
         text_embedding_cache_dir: Optional[str] = None,
         context_len: int = 128,
+        use_torch_compile: bool = False,
     ) -> None:
         model_cfg_copy = OmegaConf.create(OmegaConf.to_container(model_cfg, resolve=True))
         load_text_encoder = text_embedding_cache_dir is None
@@ -60,10 +61,11 @@ class FastWAMPolicy(BasePolicy):
         self.model.load_checkpoint(checkpoint_path)
         self.model = self.model.to(device).eval()
 
-        self.model._predict_action_noise_with_cache = torch.compile(
-            self.model._predict_action_noise_with_cache,
-            mode="reduce-overhead",
-        )
+        if use_torch_compile:
+            self.model._predict_action_noise_with_cache = torch.compile(
+                self.model._predict_action_noise_with_cache,
+                mode="reduce-overhead",
+            )
 
         self.processor: FastWAMProcessor = instantiate(processor_cfg).eval()
         dataset_stats = load_dataset_stats_from_json(dataset_stats_path)
@@ -88,10 +90,12 @@ class FastWAMPolicy(BasePolicy):
         self.context_len = context_len
         self._text_cache: Dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
         logger.info(
-            "FastWAMPolicy ready | cameras=%s | action_horizon=%d | text_encoder=%s",
+            "FastWAMPolicy ready | cameras=%s | action_horizon=%d | text_encoder=%s | compile=%s",
             self.camera_keys, self.action_horizon, "live" if load_text_encoder else f"cached({text_embedding_cache_dir})",
+            use_torch_compile,
         )
-        self._warmup()
+        if use_torch_compile:
+            self._warmup()
 
     def _warmup(self) -> None:
         """Run dummy inference to trigger torch.compile warmup and CUDA graph capture."""
