@@ -103,7 +103,7 @@ def _random_observation() -> dict:
             "cam_left_wrist": np.random.randint(256, size=(3, 480, 640), dtype=np.uint8),
             "cam_right_wrist": np.random.randint(256, size=(3, 480, 640), dtype=np.uint8),
         },
-        "instruction": "fold the dishcloth in half twice, then place it in the position slightly to the front and left",
+        "prompt": "fold the dishcloth in half twice, then place it in the position slightly to the front and left",
     }
 
 
