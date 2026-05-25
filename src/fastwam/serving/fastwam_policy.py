@@ -193,7 +193,7 @@ class FastWAMPolicy(BasePolicy):
         return action_chunk
 
     def infer(self, obs: Dict[str, Any]) -> Dict[str, Any]:
-        instruction = obs.get("instruction", self.default_instruction)
+        instruction = obs.get("prompt", self.default_instruction)
         action_chunk = self._infer_action_chunk(obs, instruction)
         return {"actions": action_chunk.astype(np.float32)}
 
