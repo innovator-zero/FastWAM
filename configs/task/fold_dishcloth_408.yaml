@@ -1,8 +1,8 @@
 # @package _global_
 
 defaults:
-  - override /data: fold_dishcloth_0515
+  - override /data: fold_dishcloth_408
   - override /model: fastwam
   - _self_
 
-max_steps: 50000
+max_steps: 30000

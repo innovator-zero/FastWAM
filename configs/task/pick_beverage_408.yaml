@@ -1,8 +1,8 @@
 # @package _global_
 
 defaults:
-  - override /data: pick_beverage_0426
+  - override /data: pick_beverage_408
   - override /model: fastwam
   - _self_
 
-max_steps: 50000
+max_steps: 30000

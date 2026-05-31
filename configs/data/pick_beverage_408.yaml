@@ -1,7 +1,7 @@
 train:
   _target_: fastwam.datasets.lerobot.robot_video_dataset.RobotVideoDataset
   dataset_dirs:
-    - /houzhi_vepfs/luyuxiang/dataset/lerobot/pnp_cup_041521
+    - /houzhi_vepfs/luyuxiang/dataset/lerobot/pick_beverage_408_fix
   shape_meta:
     images:
       - key: cam_high
@@ -57,13 +57,13 @@ train:
       - _target_: fastwam.datasets.lerobot.transforms.image.ToTensor
       - _target_: torchvision.transforms.Resize
         size: [240, 320]
-  text_embedding_cache_dir: ./data/text_embeds_cache/pnp_cup_041521
+  text_embedding_cache_dir: ./data/text_embeds_cache/pick_beverage_408_fix
   context_len: 128
 
 val:
   _target_: fastwam.datasets.lerobot.robot_video_dataset.RobotVideoDataset
   dataset_dirs:
-    - /houzhi_vepfs/luyuxiang/dataset/lerobot/pnp_cup_041521
+    - /houzhi_vepfs/luyuxiang/dataset/lerobot/pick_beverage_408_fix
   shape_meta:
     images:
       - key: cam_high
@@ -119,5 +119,5 @@ val:
       - _target_: fastwam.datasets.lerobot.transforms.image.ToTensor
       - _target_: torchvision.transforms.Resize
         size: [240, 320]
-  text_embedding_cache_dir: ./data/text_embeds_cache/pnp_cup_041521
+  text_embedding_cache_dir: ./data/text_embeds_cache/pick_beverage_408_fix
   context_len: 128
